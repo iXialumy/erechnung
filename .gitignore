@@ -1,0 +1,7 @@
+# Lokale Konfiguration & Zustand (sensible Stammdaten & Zähler)
+config.json
+state.json
+
+# Generierte Rechnungen
+*.pdf
+out/
