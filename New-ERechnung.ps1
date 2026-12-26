@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Erstellt eine ZUGFeRD 2.3 (EN 16931) E-Rechnung als PDF/A-3b in reinem Windows PowerShell 5.1.
 

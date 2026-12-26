@@ -1,4 +1,4 @@
-Set-StrictMode -Version Latest
+﻿Set-StrictMode -Version Latest
 
 # =============================================================================
 # 1. WinAnsi (Windows-1252) Mapping — ohne CodePagesEncodingProvider (PS 5.1+)

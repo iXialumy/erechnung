@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Selbstständiger Test-Suite-Runner (Windows PowerShell 5.1 & PowerShell 7+ kompatibel).
 #>

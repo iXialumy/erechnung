@@ -1,4 +1,4 @@
-Set-StrictMode -Version Latest
+﻿Set-StrictMode -Version Latest
 
 $script:GermanMonths = @(
     '', 'Januar', 'Februar', 'März', 'April', 'Mai', 'Juni',
