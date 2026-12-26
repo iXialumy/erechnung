@@ -10,8 +10,14 @@ jobs:
     name: Windows PowerShell 5.1 Tests
     runs-on: windows-latest
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - name: Checkout (SHA-256 compatible)
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $branch = if ($env:GITHUB_HEAD_REF) { $env:GITHUB_HEAD_REF } else { $env:GITHUB_REF_NAME }
+          git clone --depth 1 --branch $branch "https://x-access-token:${env:GH_TOKEN}@github.com/${env:GITHUB_REPOSITORY}.git" .
+          git checkout $env:GITHUB_SHA
 
       - name: Run self-tests and generate sample invoices (Windows PowerShell 5.1)
         shell: powershell
