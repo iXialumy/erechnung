@@ -100,6 +100,7 @@ if (-not [System.IO.File]::Exists($pdf1)) { throw "PDF 1 nicht erzeugt: $pdf1" }
 $psExe = if ($PSVersionTable.PSEdition -eq 'Core') { (Get-Process -Id $PID).Path } else { 'powershell.exe' }
 & $psExe -NoProfile -NonInteractive -File $cliScript -Monat '2026-12' -Stunden '142,5' -Rechnungsdatum '2026-12-26' -ConfigPath $tmpCfgPath -StatePath $tmpStatePath
 Assert-Equal 1 $LASTEXITCODE 'Duplicate month blocked without -Force'
+$global:LASTEXITCODE = 0
 
 # Dritter Lauf: 2026-11 mit 143.5 h (AwayFromZero-Testfall) -> RE-2026-002
 & $cliScript -Monat '2026-11' -Stunden '143.5' -Rechnungsdatum '2026-12-26' -ConfigPath $tmpCfgPath -StatePath $tmpStatePath
