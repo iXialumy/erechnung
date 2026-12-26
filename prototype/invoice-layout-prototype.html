@@ -1,0 +1,994 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Prototyp: DIN-5008-nahes Rechnungs-PDF-Layout &amp; PowerShell-CLI</title>
+<style>
+  /* PROTOTYPE (throwaway): Three structurally different DIN-5008-near invoice PDF layouts + PowerShell CLI preview, switchable via ?variant=A|B|C. */
+  :root {
+    --bg: #eef1f5;
+    --ink: #1a1d21;
+    --muted: #5c6470;
+    --line: #d4d9e1;
+    --dark-line: #22262c;
+    --soft-fill: #f4f6f8;
+    --accent: #1e293b;
+  }
+
+  * { box-sizing: border-box; }
+
+  body {
+    margin: 0;
+    padding: 28px 20px 96px;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: "Liberation Sans", "Helvetica Neue", Arial, sans-serif;
+    line-height: 1.4;
+  }
+
+  .workspace {
+    max-width: 1220px;
+    margin: 0 auto;
+    display: grid;
+    grid-template-columns: minmax(0, 794px) minmax(280px, 1fr);
+    gap: 24px;
+    align-items: start;
+    justify-content: center;
+  }
+
+  @media (max-width: 1120px) {
+    .workspace {
+      grid-template-columns: minmax(0, 794px);
+    }
+  }
+
+  /* A4 Sheet: 210mm x 297mm scaled cleanly to 794px x 1123px (96dpi) */
+  .a4-sheet {
+    width: 794px;
+    max-width: 100%;
+    min-height: 1123px;
+    background: #ffffff;
+    box-shadow: 0 10px 30px rgba(15, 23, 42, 0.12), 0 1px 3px rgba(15, 23, 42, 0.08);
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    color: #111111;
+    font-size: 10pt;
+  }
+
+  /* Fold & punch marks (subtle visual cue for DIN 5008 window envelope) */
+  .fold-mark {
+    position: absolute;
+    left: 0;
+    width: 14px;
+    border-top: 1px solid #cbd5e1;
+    pointer-events: none;
+  }
+  .fold-mark.top { top: 397px; }     /* 105 mm */
+  .fold-mark.punch { top: 561px; width: 20px; } /* 148.5 mm */
+  .fold-mark.bottom { top: 794px; }  /* 210 mm */
+
+  .variant { display: none; flex: 1; flex-direction: column; }
+  .variant.active { display: flex; }
+
+  .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .bold { font-weight: 700; }
+  .muted { color: #555c66; }
+
+  /* =========================================================
+     VARIANT A: Klassisch DIN 5008 Form B (Kompakt & Neutral)
+     ========================================================= */
+  .va-body {
+    padding: 56px 75px 40px 94px; /* DIN 5008: 25mm left, 20mm right */
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .va-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    padding-bottom: 18px;
+    border-bottom: 1px solid #222;
+    margin-bottom: 24px;
+  }
+  .va-sender-name { font-size: 15pt; font-weight: 700; letter-spacing: -0.01em; }
+  .va-sender-sub { font-size: 8.5pt; color: #555; margin-top: 2px; }
+  .va-doc-tag { font-size: 9pt; color: #555; text-align: right; }
+
+  .va-top-grid {
+    display: grid;
+    grid-template-columns: 320px 1fr;
+    gap: 28px;
+    margin-bottom: 44px;
+    min-height: 150px;
+  }
+  .va-return-line {
+    font-size: 7.5pt;
+    color: #555;
+    border-bottom: 0.75px solid #999;
+    padding-bottom: 3px;
+    margin-bottom: 10px;
+  }
+  .va-recipient { font-size: 10pt; line-height: 1.45; }
+
+  .va-meta {
+    justify-self: end;
+    width: 245px;
+    font-size: 9pt;
+  }
+  .va-meta-row {
+    display: flex;
+    justify-content: space-between;
+    padding: 3px 0;
+    border-bottom: 0.5px solid #e5e7eb;
+  }
+  .va-meta-row:last-child { border-bottom: none; }
+  .va-meta-label { color: #555; }
+  .va-meta-val { font-weight: 700; text-align: right; }
+
+  .va-title {
+    font-size: 15pt;
+    font-weight: 700;
+    margin: 0 0 10px;
+  }
+  .va-intro {
+    font-size: 9.5pt;
+    margin: 0 0 24px;
+    color: #222;
+  }
+
+  .va-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 9.5pt;
+    margin-bottom: 20px;
+  }
+  .va-table th {
+    text-align: left;
+    font-weight: 700;
+    font-size: 8.5pt;
+    color: #333;
+    border-top: 1px solid #222;
+    border-bottom: 1px solid #222;
+    padding: 8px 6px;
+  }
+  .va-table th.num { text-align: right; }
+  .va-table td {
+    padding: 11px 6px;
+    border-bottom: 0.75px solid #d4d9e1;
+    vertical-align: top;
+  }
+  .va-line-sub { font-size: 8.5pt; color: #555; margin-top: 3px; }
+
+  .va-totals {
+    margin-left: auto;
+    width: 280px;
+    font-size: 9.5pt;
+    margin-bottom: 34px;
+  }
+  .va-total-row {
+    display: flex;
+    justify-content: space-between;
+    padding: 5px 6px;
+  }
+  .va-total-row.grand {
+    border-top: 1.5px solid #111;
+    border-bottom: 1.5px solid #111;
+    font-weight: 700;
+    font-size: 10.5pt;
+    margin-top: 4px;
+    padding: 7px 6px;
+  }
+
+  .va-payment {
+    font-size: 9.5pt;
+    line-height: 1.5;
+    margin-bottom: auto;
+  }
+
+  .va-footer {
+    border-top: 0.75px solid #999;
+    padding: 14px 75px 28px 94px;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 16px;
+    font-size: 7.5pt;
+    color: #555;
+    line-height: 1.45;
+  }
+  .va-footer strong { color: #222; display: block; margin-bottom: 2px; }
+
+  /* =========================================================
+     VARIANT B: Modern Strukturiert (Kopfband & Metadatenleiste)
+     ========================================================= */
+  .vb-topbar {
+    height: 10px;
+    background: #1e293b;
+  }
+  .vb-body {
+    padding: 40px 75px 36px 94px;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+  }
+  .vb-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    margin-bottom: 28px;
+  }
+  .vb-title-block h1 {
+    margin: 0;
+    font-size: 20pt;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    color: #1e293b;
+  }
+  .vb-title-block .vb-inv-no {
+    font-size: 10pt;
+    color: #555;
+    margin-top: 4px;
+  }
+  .vb-sender-right {
+    text-align: right;
+    font-size: 8.5pt;
+    color: #444;
+    line-height: 1.45;
+  }
+  .vb-sender-right .vb-sender-name {
+    font-size: 11pt;
+    font-weight: 700;
+    color: #111;
+    margin-bottom: 2px;
+  }
+
+  .vb-address-box {
+    width: 320px;
+    min-height: 110px;
+    margin-bottom: 26px;
+  }
+  .vb-return-line {
+    font-size: 7.5pt;
+    color: #64748b;
+    margin-bottom: 6px;
+  }
+  .vb-recipient { font-size: 10pt; line-height: 1.45; }
+
+  .vb-meta-strip {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 12px;
+    background: #f4f6f8;
+    border-top: 1px solid #cbd5e1;
+    border-bottom: 1px solid #cbd5e1;
+    padding: 10px 14px;
+    margin-bottom: 28px;
+  }
+  .vb-meta-cell span {
+    display: block;
+    font-size: 7.5pt;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: #64748b;
+    margin-bottom: 2px;
+  }
+  .vb-meta-cell strong {
+    font-size: 9.5pt;
+    color: #111;
+  }
+
+  .vb-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 9.5pt;
+    margin-bottom: 18px;
+  }
+  .vb-table th {
+    background: #1e293b;
+    color: #ffffff;
+    font-weight: 700;
+    font-size: 8.5pt;
+    padding: 8px 10px;
+    text-align: left;
+  }
+  .vb-table th.num { text-align: right; }
+  .vb-table td {
+    padding: 12px 10px;
+    border-bottom: 1px solid #e2e8f0;
+    vertical-align: top;
+  }
+
+  .vb-totals {
+    margin-left: auto;
+    width: 290px;
+    margin-bottom: 30px;
+  }
+  .vb-total-row {
+    display: flex;
+    justify-content: space-between;
+    padding: 5px 10px;
+    font-size: 9.5pt;
+  }
+  .vb-total-row.grand {
+    background: #f4f6f8;
+    border-top: 1.5px solid #1e293b;
+    border-bottom: 1.5px solid #1e293b;
+    font-weight: 700;
+    font-size: 11pt;
+    padding: 8px 10px;
+    margin-top: 4px;
+  }
+
+  .vb-bank-card {
+    border-left: 3px solid #1e293b;
+    padding: 8px 14px;
+    background: #fafbfc;
+    font-size: 9pt;
+    line-height: 1.5;
+    margin-bottom: auto;
+  }
+
+  .vb-footer {
+    border-top: 1px solid #cbd5e1;
+    padding: 12px 75px 24px 94px;
+    font-size: 7.5pt;
+    color: #64748b;
+    display: flex;
+    justify-content: space-between;
+    gap: 16px;
+  }
+
+  /* =========================================================
+     VARIANT C: Minimalistisch Typografisch (Marginalspalte)
+     ========================================================= */
+  .vc-body {
+    padding: 58px 75px 40px 75px;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .vc-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    padding-bottom: 24px;
+    margin-bottom: 28px;
+    border-bottom: 0.75px solid #111;
+  }
+  .vc-top h1 {
+    margin: 0;
+    font-size: 16pt;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+  }
+  .vc-top .vc-no {
+    font-size: 11pt;
+    font-weight: 700;
+  }
+
+  .vc-section {
+    display: grid;
+    grid-template-columns: 145px 1fr;
+    gap: 20px;
+    padding: 16px 0;
+    border-bottom: 0.5px solid #d4d9e1;
+  }
+  .vc-section.no-border { border-bottom: none; }
+  .vc-label {
+    font-size: 8pt;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: #64748b;
+    padding-top: 2px;
+  }
+  .vc-content { font-size: 9.5pt; line-height: 1.5; }
+
+  .vc-parties {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 24px;
+  }
+
+  .vc-kv-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 6px 24px;
+  }
+  .vc-kv {
+    display: flex;
+    justify-content: space-between;
+    font-size: 9pt;
+  }
+  .vc-kv span { color: #555; }
+
+  .vc-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 9.5pt;
+  }
+  .vc-table th {
+    font-size: 8pt;
+    font-weight: 700;
+    color: #555;
+    text-align: left;
+    padding: 0 0 8px;
+    border-bottom: 0.75px solid #111;
+  }
+  .vc-table th.num { text-align: right; }
+  .vc-table td {
+    padding: 10px 0;
+    border-bottom: 0.5px solid #d4d9e1;
+  }
+
+  .vc-totals {
+    margin-top: 12px;
+    margin-left: auto;
+    width: 240px;
+    font-size: 9.5pt;
+  }
+  .vc-total-row {
+    display: flex;
+    justify-content: space-between;
+    padding: 3px 0;
+  }
+  .vc-total-row.grand {
+    border-top: 1px solid #111;
+    margin-top: 6px;
+    padding-top: 7px;
+    font-weight: 700;
+    font-size: 10.5pt;
+  }
+
+  .vc-footer {
+    margin-top: auto;
+    padding-top: 18px;
+    border-top: 0.75px solid #111;
+    font-size: 7.5pt;
+    color: #555;
+    display: flex;
+    justify-content: space-between;
+  }
+
+  /* =========================================================
+     RIGHT PANEL: PowerShell CLI Preview & Variant Notes
+     ========================================================= */
+  .side-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+
+  .card {
+    background: #ffffff;
+    border-radius: 10px;
+    padding: 16px 18px;
+    box-shadow: 0 4px 16px rgba(15, 23, 42, 0.06);
+  }
+  .card h2 {
+    margin: 0 0 8px;
+    font-size: 11pt;
+    color: #0f172a;
+  }
+  .card p, .card li {
+    font-size: 9pt;
+    color: #475569;
+    margin: 0 0 6px;
+  }
+  .card ul { margin: 6px 0 0; padding-left: 18px; }
+
+  .ps-tabs {
+    display: flex;
+    gap: 6px;
+    margin-bottom: 10px;
+  }
+  .ps-tab {
+    border: 1px solid #cbd5e1;
+    background: #f8fafc;
+    color: #334155;
+    border-radius: 6px;
+    padding: 5px 10px;
+    font-size: 8.5pt;
+    cursor: pointer;
+    font-weight: 600;
+  }
+  .ps-tab.active {
+    background: #012456;
+    color: #ffffff;
+    border-color: #012456;
+  }
+
+  .ps-terminal {
+    background: #012456; /* Classic Windows PowerShell 5.1 blue */
+    color: #eeedf0;
+    font-family: Consolas, "Courier New", monospace;
+    font-size: 8.5pt;
+    line-height: 1.5;
+    padding: 14px;
+    border-radius: 8px;
+    overflow-x: auto;
+    white-space: pre-wrap;
+    margin: 0;
+  }
+  .ps-prompt { color: #f9f1a5; }
+  .ps-ok { color: #6ee7b7; }
+  .ps-warn { color: #fcd34d; }
+  .ps-dim { color: #93c5fd; }
+
+  /* =========================================================
+     FLOATING PROTOTYPE SWITCHER (UI.md spec)
+     ========================================================= */
+  .prototype-switcher {
+    position: fixed;
+    bottom: 20px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: #0f172a;
+    color: #f8fafc;
+    border-radius: 999px;
+    padding: 6px 8px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    box-shadow: 0 12px 32px rgba(15, 23, 42, 0.35);
+    z-index: 1000;
+    user-select: none;
+  }
+  .prototype-switcher button {
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    border: none;
+    background: #1e293b;
+    color: #f8fafc;
+    font-size: 14px;
+    cursor: pointer;
+    display: grid;
+    place-items: center;
+  }
+  .prototype-switcher button:hover {
+    background: #334155;
+  }
+  .prototype-switcher .label {
+    font-size: 9.5pt;
+    font-weight: 600;
+    padding: 0 8px;
+    white-space: nowrap;
+  }
+  .prototype-switcher .hint {
+    font-size: 7.5pt;
+    color: #94a3b8;
+    padding-right: 8px;
+  }
+</style>
+</head>
+<body>
+
+<div class="workspace">
+  <!-- A4 PDF Preview -->
+  <div class="a4-sheet" aria-label="A4 Rechnungsvorschau">
+    <div class="fold-mark top" title="DIN 5008 Falzmarke 105 mm"></div>
+    <div class="fold-mark punch" title="DIN 5008 Lochmarke 148,5 mm"></div>
+    <div class="fold-mark bottom" title="DIN 5008 Falzmarke 210 mm"></div>
+
+    <!-- ==================== VARIANT A ==================== -->
+    <div class="variant" id="variant-A" data-name="Klassisch DIN 5008 Form B">
+      <div class="va-body">
+        <div class="va-header">
+          <div>
+            <div class="va-sender-name">Max Mustermann</div>
+            <div class="va-sender-sub">Softwareentwicklung &amp; Beratung</div>
+          </div>
+          <div class="va-doc-tag">
+            Musterstraße 1 · 10115 Berlin<br>
+            max@mustermann.de · USt-IdNr. DE123456789
+          </div>
+        </div>
+
+        <div class="va-top-grid">
+          <div>
+            <div class="va-return-line">Max Mustermann · Musterstraße 1 · 10115 Berlin</div>
+            <div class="va-recipient">
+              <strong>Beispiel Auftraggeber GmbH</strong><br>
+              Kundenweg 42<br>
+              80331 München<br>
+              Deutschland
+            </div>
+          </div>
+
+          <div class="va-meta">
+            <div class="va-meta-row"><span class="va-meta-label">Rechnungsnummer</span><span class="va-meta-val">RE-2026-001</span></div>
+            <div class="va-meta-row"><span class="va-meta-label">Rechnungsdatum</span><span class="va-meta-val">26.12.2026</span></div>
+            <div class="va-meta-row"><span class="va-meta-label">Leistungszeitraum</span><span class="va-meta-val">01.12.2026 – 31.12.2026</span></div>
+            <div class="va-meta-row"><span class="va-meta-label">Fällig am</span><span class="va-meta-val">25.01.2027</span></div>
+          </div>
+        </div>
+
+        <h1 class="va-title">Rechnung RE-2026-001</h1>
+        <p class="va-intro">
+          Für die im Leistungszeitraum Dezember 2026 erbrachten Leistungen berechne ich wie vereinbart:
+        </p>
+
+        <table class="va-table">
+          <thead>
+            <tr>
+              <th style="width: 7%;">Pos.</th>
+              <th style="width: 45%;">Beschreibung</th>
+              <th class="num" style="width: 12%;">Menge</th>
+              <th style="width: 10%;">Einheit</th>
+              <th class="num" style="width: 13%;">Einzelpreis</th>
+              <th class="num" style="width: 13%;">Gesamt</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>1</td>
+              <td>
+                <strong>Dienstleistungen Dezember 2026</strong>
+                <div class="va-line-sub">Leistungszeitraum: 01.12.2026 – 31.12.2026</div>
+              </td>
+              <td class="num">142,50</td>
+              <td>Std.</td>
+              <td class="num">109,00 €</td>
+              <td class="num">15.532,50 €</td>
+            </tr>
+          </tbody>
+        </table>
+
+        <div class="va-totals">
+          <div class="va-total-row"><span>Nettobetrag</span><span class="num">15.532,50 €</span></div>
+          <div class="va-total-row"><span>Umsatzsteuer 19 %</span><span class="num">2.951,18 €</span></div>
+          <div class="va-total-row grand"><span>Gesamtbetrag (Brutto)</span><span class="num">18.483,68 €</span></div>
+        </div>
+
+        <div class="va-payment">
+          <strong>Zahlungsbedingungen:</strong> Zahlbar innerhalb von 30 Tagen ohne Abzug (bis zum 25.01.2027).<br>
+          Bitte überweisen Sie den Betrag unter Angabe der Rechnungsnummer <strong>RE-2026-001</strong> auf das unten genannte Konto.
+        </div>
+      </div>
+
+      <div class="va-footer">
+        <div>
+          <strong>Rechnungssteller</strong>
+          Max Mustermann<br>
+          Musterstraße 1<br>
+          10115 Berlin
+        </div>
+        <div>
+          <strong>Bankverbindung</strong>
+          Beispielbank AG<br>
+          IBAN: DE89 3704 0044 0532 0130 00<br>
+          BIC: COBADEFFXXX
+        </div>
+        <div>
+          <strong>Steuer &amp; Kontakt</strong>
+          USt-IdNr.: DE123456789<br>
+          E-Mail: max@mustermann.de<br>
+          ZUGFeRD 2.3 (EN 16931)
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== VARIANT B ==================== -->
+    <div class="variant" id="variant-B" data-name="Modern Strukturiert (Metadatenleiste)">
+      <div class="vb-topbar"></div>
+      <div class="vb-body">
+        <div class="vb-header">
+          <div class="vb-title-block">
+            <h1>RECHNUNG</h1>
+            <div class="vb-inv-no">Nr. RE-2026-001</div>
+          </div>
+          <div class="vb-sender-right">
+            <div class="vb-sender-name">Max Mustermann</div>
+            Musterstraße 1, 10115 Berlin<br>
+            USt-IdNr.: DE123456789<br>
+            max@mustermann.de
+          </div>
+        </div>
+
+        <div class="vb-address-box">
+          <div class="vb-return-line">Max Mustermann · Musterstraße 1 · 10115 Berlin</div>
+          <div class="vb-recipient">
+            <strong>Beispiel Auftraggeber GmbH</strong><br>
+            Kundenweg 42<br>
+            80331 München<br>
+            Deutschland
+          </div>
+        </div>
+
+        <div class="vb-meta-strip">
+          <div class="vb-meta-cell">
+            <span>Rechnungsnummer</span>
+            <strong>RE-2026-001</strong>
+          </div>
+          <div class="vb-meta-cell">
+            <span>Rechnungsdatum</span>
+            <strong>26.12.2026</strong>
+          </div>
+          <div class="vb-meta-cell">
+            <span>Leistungszeitraum</span>
+            <strong>01.12. – 31.12.2026</strong>
+          </div>
+          <div class="vb-meta-cell">
+            <span>Fällig am</span>
+            <strong>25.01.2027</strong>
+          </div>
+        </div>
+
+        <table class="vb-table">
+          <thead>
+            <tr>
+              <th style="width: 8%;">Pos.</th>
+              <th style="width: 44%;">Leistung</th>
+              <th class="num" style="width: 14%;">Stunden</th>
+              <th class="num" style="width: 17%;">Stundensatz</th>
+              <th class="num" style="width: 17%;">Betrag netto</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>1</td>
+              <td>
+                <strong>Dienstleistungen Dezember 2026</strong>
+                <div class="va-line-sub">Zeitraum 01.12.2026 bis 31.12.2026</div>
+              </td>
+              <td class="num">142,50 h</td>
+              <td class="num">109,00 €</td>
+              <td class="num">15.532,50 €</td>
+            </tr>
+          </tbody>
+        </table>
+
+        <div class="vb-totals">
+          <div class="vb-total-row"><span>Zwischensumme (netto)</span><span class="num">15.532,50 €</span></div>
+          <div class="vb-total-row"><span>Umsatzsteuer (19 %)</span><span class="num">2.951,18 €</span></div>
+          <div class="vb-total-row grand"><span>Rechnungsbetrag</span><span class="num">18.483,68 €</span></div>
+        </div>
+
+        <div class="vb-bank-card">
+          <strong>Zahlungshinweis:</strong> Zahlbar innerhalb von 30 Tagen ohne Abzug bis zum <strong>25.01.2027</strong>.<br>
+          <strong>SEPA-Überweisung:</strong> IBAN DE89 3704 0044 0532 0130 00 · BIC COBADEFFXXX · Verwendungszweck: <strong>RE-2026-001</strong>
+        </div>
+      </div>
+
+      <div class="vb-footer">
+        <div>Max Mustermann · Musterstraße 1 · 10115 Berlin</div>
+        <div>USt-IdNr.: DE123456789 · ZUGFeRD 2.3 (EN 16931)</div>
+      </div>
+    </div>
+
+    <!-- ==================== VARIANT C ==================== -->
+    <div class="variant" id="variant-C" data-name="Minimalistisch Typografisch (Marginalspalte)">
+      <div class="vc-body">
+        <div class="vc-top">
+          <h1>Rechnung</h1>
+          <div class="vc-no">RE-2026-001</div>
+        </div>
+
+        <div class="vc-section">
+          <div class="vc-label">Parteien</div>
+          <div class="vc-content vc-parties">
+            <div>
+              <strong>Empfänger</strong><br>
+              Beispiel Auftraggeber GmbH<br>
+              Kundenweg 42<br>
+              80331 München
+            </div>
+            <div>
+              <strong>Rechnungssteller</strong><br>
+              Max Mustermann<br>
+              Musterstraße 1<br>
+              10115 Berlin<br>
+              USt-IdNr. DE123456789
+            </div>
+          </div>
+        </div>
+
+        <div class="vc-section">
+          <div class="vc-label">Rechnungsdaten</div>
+          <div class="vc-content vc-kv-grid">
+            <div class="vc-kv"><span>Rechnungsdatum</span><strong>26.12.2026</strong></div>
+            <div class="vc-kv"><span>Fällig am</span><strong>25.01.2027</strong></div>
+            <div class="vc-kv"><span>Leistungszeitraum</span><strong>01.12.2026 – 31.12.2026</strong></div>
+            <div class="vc-kv"><span>Zahlungsziel</span><strong>30 Tage netto</strong></div>
+          </div>
+        </div>
+
+        <div class="vc-section">
+          <div class="vc-label">Leistung</div>
+          <div class="vc-content">
+            <table class="vc-table">
+              <thead>
+                <tr>
+                  <th>Beschreibung</th>
+                  <th class="num">Std.</th>
+                  <th class="num">Satz</th>
+                  <th class="num">Netto</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><strong>Dienstleistungen Dezember 2026</strong></td>
+                  <td class="num">142,50</td>
+                  <td class="num">109,00 €</td>
+                  <td class="num">15.532,50 €</td>
+                </tr>
+              </tbody>
+            </table>
+
+            <div class="vc-totals">
+              <div class="vc-total-row"><span>Netto</span><span class="num">15.532,50 €</span></div>
+              <div class="vc-total-row"><span>USt 19 %</span><span class="num">2.951,18 €</span></div>
+              <div class="vc-total-row grand"><span>Gesamt</span><span class="num">18.483,68 €</span></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="vc-section no-border">
+          <div class="vc-label">Zahlung</div>
+          <div class="vc-content">
+            Zahlbar innerhalb von 30 Tagen ohne Abzug (bis 25.01.2027).<br>
+            IBAN: <strong>DE89 3704 0044 0532 0130 00</strong> · BIC: COBADEFFXXX · Kontoinhaber: Max Mustermann<br>
+            Verwendungszweck: <strong>RE-2026-001</strong>
+          </div>
+        </div>
+
+        <div class="vc-footer">
+          <span>Max Mustermann · Musterstraße 1 · 10115 Berlin · USt-IdNr. DE123456789</span>
+          <span>ZUGFeRD 2.3 · EN 16931</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Right Panel: Variant Details & PowerShell CLI UX -->
+  <div class="side-panel">
+    <div class="card">
+      <h2 id="variant-notes-title">Variante A: Klassisch DIN 5008 Form B</h2>
+      <p id="variant-notes-desc"></p>
+      <ul id="variant-notes-list"></ul>
+    </div>
+
+    <div class="card">
+      <h2>PowerShell 5.1 CLI-Aufruf</h2>
+      <div class="ps-tabs">
+        <button class="ps-tab active" data-ps="params">Mit Parametern</button>
+        <button class="ps-tab" data-ps="interactive">Interaktiv</button>
+        <button class="ps-tab" data-ps="duplicate">Doppel-Schutz</button>
+      </div>
+      <pre class="ps-terminal" id="ps-output"></pre>
+    </div>
+  </div>
+</div>
+
+<!-- Floating Bottom Switcher (UI.md) -->
+<div class="prototype-switcher" role="navigation" aria-label="Layout-Varianten">
+  <button id="prev-btn" title="Vorherige Variante (←)">←</button>
+  <span class="label" id="switcher-label">A (Klassisch DIN 5008 Form B)</span>
+  <button id="next-btn" title="Nächste Variante (→)">→</button>
+  <span class="hint">← / →</span>
+</div>
+
+<script>
+  const VARIANTS = [
+    {
+      key: 'A',
+      name: 'Klassisch DIN 5008 Form B',
+      desc: 'Bewährter deutscher Geschäftsrechnungs-Standard mit Fensterbriefumschlag-Positionierung und klarer 3-Spalten-Fußzeile.',
+      points: [
+        'Empfängerfeld exakt auf DIN-5008-Fensterposition (45 mm von oben) inkl. Rücksendeangabe',
+        'Metadatenblock rechtsbündig neben der Empfängeradresse',
+        'Nur Linien & Text (keine Flächenfüllungen) — extrem sauber als PDF/A-3b'
+      ]
+    },
+    {
+      key: 'B',
+      name: 'Modern Strukturiert (Metadatenleiste)',
+      desc: 'Klare visuelle Hierarchie durch dunkles Kopfband, 4-Spalten-Metadatenleiste und dunkel hinterlegten Tabellenkopf.',
+      points: [
+        'Alle vier Schlüsseldaten (Nr., Datum, Zeitraum, Fälligkeit) sofort in einer Zeile scannbar',
+        'Zahlungshinweis + IBAN prominent direkt unter dem Summenblock',
+        'Benötigt nur einfache gefüllte Rechtecke im PDF-Writer (100 % pure PowerShell)'
+      ]
+    },
+    {
+      key: 'C',
+      name: 'Minimalistisch Typografisch (Marginalspalte)',
+      desc: 'Sehr ruhiges, modernes 2-Spalten-Raster (Etikett links, Inhalt rechts) ohne Boxen oder Farbflächen.',
+      points: [
+        'Maximale Übersichtlichkeit bei genau einer Leistungsposition',
+        'Kein klassisches Fensterbriefumschlag-Feld (rein für digitalen Versand optimiert)',
+        'Einfachster PDF-Renderer (nur Text + horizontale 0,5pt-Linien)'
+      ]
+    }
+  ];
+
+  const PS_DEMOS = {
+    params: `<span class="ps-prompt">PS C:\\erechnung&gt;</span> .\\New-ERechnung.ps1 -Monat 2026-12 -Stunden 142,5
+
+<span class="ps-dim">Leistungsmonat :</span> Dezember 2026 (01.12.2026 - 31.12.2026)
+<span class="ps-dim">Rechnungsnr.   :</span> RE-2026-001
+<span class="ps-dim">Rechnungsdatum :</span> 26.12.2026  (Fällig: 25.01.2027)
+<span class="ps-dim">Position       :</span> 142,50 h × 109,00 € = 15.532,50 € netto
+<span class="ps-dim">USt (19 %)     :</span> 2.951,18 €
+<span class="ps-dim">Gesamt (brutto):</span> 18.483,68 €
+
+<span class="ps-ok">[OK] ZUGFeRD 2.3 (EN 16931) PDF/A-3b erstellt:</span>
+     C:\\Rechnungen\\RE-2026-001_2026-12.pdf`,
+
+    interactive: `<span class="ps-prompt">PS C:\\erechnung&gt;</span> .\\New-ERechnung.ps1
+Leistungsmonat (YYYY-MM) [2026-12]: 2026-12
+Geleistete Stunden: 142,5
+
+<span class="ps-dim">Rechnungsnr.   :</span> RE-2026-001
+<span class="ps-dim">Gesamt (brutto):</span> 18.483,68 € (15.532,50 € netto + 2.951,18 € USt)
+
+<span class="ps-ok">[OK] ZUGFeRD 2.3 (EN 16931) PDF/A-3b erstellt:</span>
+     C:\\Rechnungen\\RE-2026-001_2026-12.pdf`,
+
+    duplicate: `<span class="ps-prompt">PS C:\\erechnung&gt;</span> .\\New-ERechnung.ps1 -Monat 2026-12 -Stunden 142,5
+
+<span class="ps-warn">[ABBRUCH] Für den Leistungsmonat 2026-12 wurde bereits</span>
+<span class="ps-warn">          Rechnung RE-2026-001 erstellt.</span>
+          Mit -Force eine neue Rechnung (RE-2026-002) anlegen.`
+  };
+
+  let currentIdx = 0;
+
+  function setVariant(key, pushUrl) {
+    const idx = VARIANTS.findIndex(v => v.key === key);
+    currentIdx = idx >= 0 ? idx : 0;
+    const v = VARIANTS[currentIdx];
+
+    document.querySelectorAll('.variant').forEach(el => {
+      el.classList.toggle('active', el.id === 'variant-' + v.key);
+    });
+    document.getElementById('switcher-label').textContent = `${v.key} (${v.name})`;
+    document.getElementById('variant-notes-title').textContent = `Variante ${v.key}: ${v.name}`;
+    document.getElementById('variant-notes-desc').textContent = v.desc;
+    document.getElementById('variant-notes-list').innerHTML = v.points.map(p => `<li>${p}</li>`).join('');
+
+    if (pushUrl) {
+      const url = new URL(window.location.href);
+      url.searchParams.set('variant', v.key);
+      window.history.replaceState({}, '', url.toString());
+    }
+  }
+
+  function stepVariant(delta) {
+    const next = (currentIdx + delta + VARIANTS.length) % VARIANTS.length;
+    setVariant(VARIANTS[next].key, true);
+  }
+
+  document.getElementById('prev-btn').addEventListener('click', () => stepVariant(-1));
+  document.getElementById('next-btn').addEventListener('click', () => stepVariant(1));
+
+  document.addEventListener('keydown', (e) => {
+    const tag = (e.target && e.target.tagName) || '';
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || (e.target && e.target.isContentEditable)) return;
+    if (e.key === 'ArrowLeft') stepVariant(-1);
+    if (e.key === 'ArrowRight') stepVariant(1);
+  });
+
+  // PowerShell CLI preview tabs
+  const psOutput = document.getElementById('ps-output');
+  function setPsTab(key) {
+    psOutput.innerHTML = PS_DEMOS[key];
+    document.querySelectorAll('.ps-tab').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.ps === key);
+    });
+  }
+  document.querySelectorAll('.ps-tab').forEach(btn => {
+    btn.addEventListener('click', () => setPsTab(btn.dataset.ps));
+  });
+  setPsTab('params');
+
+  // Init from URL ?variant=
+  const params = new URLSearchParams(window.location.search);
+  setVariant((params.get('variant') || 'A').toUpperCase(), false);
+</script>
+</body>
+</html>
