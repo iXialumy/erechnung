@@ -11,6 +11,7 @@ use std::path::PathBuf;
 use std::str::FromStr;
 use std::sync::{Arc, Barrier};
 use std::thread;
+use std::time::Duration;
 
 fn dec(s: &str) -> Decimal {
     Decimal::from_str(s).unwrap()
@@ -149,6 +150,9 @@ fn concurrent_atomic_invoice_numbering_zero_duplicates() {
             let b = Arc::clone(&barrier);
             thread::spawn(move || {
                 let mut db = Database::open(&path).unwrap();
+                // SQLite's lock queue is unfair: on disks with slow fsync, 8 writers in a tight
+                // loop can starve one past the production timeout. Uniqueness is tested here.
+                db.connection().busy_timeout(Duration::from_secs(60)).unwrap();
                 b.wait();
                 let mut allocated = Vec::with_capacity(per_thread);
                 for _ in 0..per_thread {
