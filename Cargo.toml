@@ -1,6 +1,11 @@
 [workspace]
 resolver = "2"
-members = ["crates/erechnung-core", "crates/erechnung-render", "crates/erechnung-cli"]
+members = [
+    "crates/erechnung-core",
+    "crates/erechnung-render",
+    "crates/erechnung-cli",
+    "crates/erechnung-gui",
+]
 
 [workspace.package]
 version = "0.1.0"
