@@ -5,3 +5,11 @@ state.json
 # Generierte Rechnungen
 *.pdf
 out/
+
+# Rust build artifacts
+/target
+**/*.rs.bk
+*.db
+*.db-wal
+*.db-shm
+
