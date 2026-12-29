@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/erechnung-core", "crates/erechnung-render"]
+members = ["crates/erechnung-core", "crates/erechnung-render", "crates/erechnung-cli"]
 
 [workspace.package]
 version = "0.1.0"
@@ -10,7 +10,9 @@ license = "MIT OR Apache-2.0"
 repository = "https://github.com/iXialumy/erechnung"
 
 [workspace.dependencies]
+clap = { version = "4", features = ["derive"] }
 erechnung-core = { path = "crates/erechnung-core", version = "0.1.0" }
+erechnung-render = { path = "crates/erechnung-render", version = "0.1.0" }
 hayro = "0.10.0"
 jiff = { version = "0.2.37", features = ["serde"] }
 pdf-writer = "0.16"
@@ -20,6 +22,7 @@ rusqlite_migration = "2.9"
 rust_decimal = { version = "1.43", features = ["serde-with-str"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+sha2 = "0.10"
 tempfile = "3"
 thiserror = "2"
 toml = "1.2"
