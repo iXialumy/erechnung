@@ -1,0 +1,153 @@
+name: Rust CI
+
+on:
+  push:
+    branches: [ rust ]
+  pull_request:
+    branches: [ rust ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  check:
+    name: Deny, Clippy & Tests (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ windows-latest, ubuntu-latest, macos-latest ]
+    steps:
+      - name: Checkout (SHA-256 compatible)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: &checkout |
+          git -c init.defaultObjectFormat=sha256 init -q .
+          git remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          git fetch -q --depth 1 origin "${GITHUB_REF}"
+          git checkout -q FETCH_HEAD
+
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal --component clippy
+          rustup default stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny@0.22.3
+
+      - name: Clippy
+        run: cargo clippy --locked --all-targets -- -D warnings
+
+      - name: Tests
+        run: cargo test --locked
+
+      - name: Dependency policy
+        if: ${{ !cancelled() }}
+        run: cargo-deny check
+
+  validate-einvoices:
+    name: Validate e-invoices (veraPDF, Mustangproject, KoSIT)
+    runs-on: ubuntu-latest
+    env:
+      VERAPDF_VERSION: "1.30.4"
+      MUSTANG_VERSION: "2.27.0"
+      KOSIT_VERSION: "1.6.3"
+      XRECHNUNG_CONFIG: "v2026-08-31"
+    steps:
+      - name: Checkout (SHA-256 compatible)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: *checkout
+
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Cache validators
+        id: validators
+        uses: actions/cache@v4
+        with:
+          path: ~/validators
+          key: validators-${{ env.VERAPDF_VERSION }}-${{ env.MUSTANG_VERSION }}-${{ env.KOSIT_VERSION }}-${{ env.XRECHNUNG_CONFIG }}
+
+      - name: Install validators
+        if: steps.validators.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/validators
+          cd "$RUNNER_TEMP"
+          curl -fsSL "https://software.verapdf.org/releases/${VERAPDF_VERSION%.*}/verapdf-greenfield-${VERAPDF_VERSION}-installer.zip" -o verapdf.zip
+          unzip -q verapdf.zip -d verapdf
+          cat > auto-install.xml <<EOF
+          <AutomatedInstallation langpack="eng">
+            <com.izforge.izpack.panels.htmlhello.HTMLHelloPanel id="welcome"/>
+            <com.izforge.izpack.panels.target.TargetPanel id="install_dir">
+              <installpath>${HOME}/validators/verapdf</installpath>
+            </com.izforge.izpack.panels.target.TargetPanel>
+            <com.izforge.izpack.panels.packs.PacksPanel id="sdk_pack_select">
+              <pack index="0" name="veraPDF GUI" selected="false"/>
+              <pack index="1" name="veraPDF Mac and *nix Scripts" selected="true"/>
+              <pack index="2" name="veraPDF Corpus and Validation model" selected="false"/>
+              <pack index="3" name="veraPDF Documentation" selected="false"/>
+              <pack index="4" name="veraPDF Sample Plugins" selected="false"/>
+            </com.izforge.izpack.panels.packs.PacksPanel>
+            <com.izforge.izpack.panels.install.InstallPanel id="install"/>
+            <com.izforge.izpack.panels.finish.FinishPanel id="finish"/>
+          </AutomatedInstallation>
+          EOF
+          java -jar verapdf/*/verapdf-izpack-installer-*.jar auto-install.xml
+          curl -fsSL "https://github.com/ZUGFeRD/mustangproject/releases/download/core-${MUSTANG_VERSION}/Mustang-CLI-${MUSTANG_VERSION}.jar" -o ~/validators/mustang.jar
+          curl -fsSL "https://repo1.maven.org/maven2/org/kosit/validator/${KOSIT_VERSION}/validator-${KOSIT_VERSION}-standalone.jar" -o ~/validators/kosit.jar
+          curl -fsSL "https://github.com/itplr-kosit/validator-configuration-xrechnung/releases/download/${XRECHNUNG_CONFIG}/xrechnung-3.0.2-validator-configuration-2026-08-31.zip" -o kosit-config.zip
+          unzip -q kosit-config.zip -d ~/validators/kosit-config
+
+      - name: Generate fixture matrix
+        run: |
+          cargo run --locked -p erechnung-render --example fixtures -- fixtures
+          test "$(ls fixtures/*.xml | wc -l)" -eq 6
+          test "$(ls fixtures/*.pdf | wc -l)" -eq 5
+
+      - name: veraPDF (PDF/A-3b)
+        run: ~/validators/verapdf/verapdf --flavour 3b --format text fixtures/*.pdf
+
+      - name: Mustangproject (ZUGFeRD / EN 16931)
+        if: ${{ !cancelled() }}
+        run: |
+          status=0
+          for file in fixtures/*.pdf fixtures/*.xml; do
+            echo "=== $file"
+            java -jar ~/validators/mustang.jar --action validate --no-notices --source "$file" || status=1
+          done
+          exit $status
+
+      - name: KoSIT (XRechnung)
+        if: ${{ !cancelled() }}
+        run: |
+          java -jar ~/validators/kosit.jar -s ~/validators/kosit-config/scenarios.xml \
+            -r ~/validators/kosit-config -o kosit-reports fixtures/*.xml
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: e-invoice-fixtures
+          path: |
+            fixtures
+            kosit-reports

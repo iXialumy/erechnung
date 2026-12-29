@@ -1,0 +1,29 @@
+[package]
+name = "erechnung-render"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Typst-based DIN 5008 invoice rendering: live preview, ZUGFeRD PDF/A-3b export, and PDF viewing."
+
+[lints]
+workspace = true
+
+[dependencies]
+erechnung-core.workspace = true
+hayro.workspace = true
+pdf-writer.workspace = true
+rust_decimal.workspace = true
+jiff.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+typst.workspace = true
+typst-layout.workspace = true
+typst-pdf.workspace = true
+typst-render.workspace = true
+xmp-writer.workspace = true
+
+
+[dev-dependencies]
+tempfile.workspace = true
