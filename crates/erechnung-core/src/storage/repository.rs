@@ -8,7 +8,7 @@ use crate::domain::money::{canonical_decimal_str, parse_decimal_str};
 use crate::domain::types::{
     AllowanceCharge, BankAccount, BatchJob, BatchRun, BatchRunStatus, BatchScheduleKind, Client,
     ElectronicAddress, Invoice, InvoiceNote, InvoiceSequence, InvoiceSnapshot, InvoiceStatus,
-    InvoiceTemplate, LayoutPreset, LineItem, OutputMode, PostalAddress, SellerContact,
+    InvoiceTemplate, LayoutPreset, LetterForm, LineItem, OutputMode, PostalAddress, SellerContact,
     SellerProfile, SkontoTerm, TaxCategory, TemplateLineItem, format_invoice_number,
 };
 use crate::domain::validation::validate_invoice;
@@ -163,6 +163,12 @@ fn row_to_layout_preset(row: &Row<'_>) -> CoreResult<LayoutPreset> {
         col_quantity_pct: row.get::<_, i64>(15)? as u8,
         col_unit_price_pct: row.get::<_, i64>(16)? as u8,
         col_total_pct: row.get::<_, i64>(17)? as u8,
+        letter_form: LetterForm::parse(&row.get::<_, String>(18)?)?,
+        logo_max_height_mm: parse_decimal_str(&row.get::<_, String>(19)?)?,
+        payment_note: row.get(20)?,
+        show_fold_marks: row.get::<_, i64>(21)? != 0,
+        font_regular_path: row.get(22)?,
+        font_bold_path: row.get(23)?,
     })
 }
 
@@ -527,7 +533,8 @@ impl Database {
             "SELECT id, name, is_default, template_version, margin_top_mm, margin_bottom_mm,
                     margin_left_mm, margin_right_mm, font_family, font_size_pt, accent_color_hex,
                     logo_path, header_text, footer_text, col_description_pct, col_quantity_pct,
-                    col_unit_price_pct, col_total_pct
+                    col_unit_price_pct, col_total_pct, letter_form, logo_max_height_mm,
+                    payment_note, show_fold_marks, font_regular_path, font_bold_path
              FROM layout_presets WHERE id = ?1",
         )?;
         let mut rows = stmt.query([id])?;
@@ -543,7 +550,8 @@ impl Database {
             "SELECT id, name, is_default, template_version, margin_top_mm, margin_bottom_mm,
                     margin_left_mm, margin_right_mm, font_family, font_size_pt, accent_color_hex,
                     logo_path, header_text, footer_text, col_description_pct, col_quantity_pct,
-                    col_unit_price_pct, col_total_pct
+                    col_unit_price_pct, col_total_pct, letter_form, logo_max_height_mm,
+                    payment_note, show_fold_marks, font_regular_path, font_bold_path
              FROM layout_presets ORDER BY is_default DESC, name ASC",
         )?;
         let mut rows = stmt.query([])?;
@@ -916,7 +924,8 @@ impl Database {
                 "SELECT id, name, is_default, template_version, margin_top_mm, margin_bottom_mm,
                         margin_left_mm, margin_right_mm, font_family, font_size_pt, accent_color_hex,
                         logo_path, header_text, footer_text, col_description_pct, col_quantity_pct,
-                        col_unit_price_pct, col_total_pct
+                        col_unit_price_pct, col_total_pct, letter_form, logo_max_height_mm,
+                    payment_note, show_fold_marks, font_regular_path, font_bold_path
                  FROM layout_presets WHERE id = ?1",
             )?;
             let mut rows = stmt.query([invoice.layout_preset_id])?;
@@ -1299,8 +1308,10 @@ pub(crate) fn insert_layout_preset_tx(
             name, is_default, template_version, margin_top_mm, margin_bottom_mm,
             margin_left_mm, margin_right_mm, font_family, font_size_pt, accent_color_hex,
             logo_path, header_text, footer_text, col_description_pct, col_quantity_pct,
-            col_unit_price_pct, col_total_pct
-         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)",
+            col_unit_price_pct, col_total_pct, letter_form, logo_max_height_mm,
+            payment_note, show_fold_marks, font_regular_path, font_bold_path
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17,
+                   ?18, ?19, ?20, ?21, ?22, ?23)",
         params![
             preset.name,
             i64::from(preset.is_default),
@@ -1319,6 +1330,12 @@ pub(crate) fn insert_layout_preset_tx(
             i64::from(preset.col_quantity_pct),
             i64::from(preset.col_unit_price_pct),
             i64::from(preset.col_total_pct),
+            preset.letter_form.as_str(),
+            canonical_decimal_str(preset.logo_max_height_mm),
+            preset.payment_note,
+            i64::from(preset.show_fold_marks),
+            preset.font_regular_path,
+            preset.font_bold_path,
         ],
     )?;
     Ok(tx.last_insert_rowid())

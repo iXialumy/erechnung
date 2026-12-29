@@ -220,7 +220,19 @@ CREATE TABLE batch_runs (
 CREATE INDEX idx_batch_runs_job_period ON batch_runs(batch_job_id, period_key);
 "#;
 
+const MIGRATION_0002_LAYOUT_DIN5008: &str = r#"
+ALTER TABLE layout_presets ADD COLUMN letter_form TEXT NOT NULL DEFAULT 'B' CHECK (letter_form IN ('A', 'B'));
+ALTER TABLE layout_presets ADD COLUMN logo_max_height_mm TEXT NOT NULL DEFAULT '20';
+ALTER TABLE layout_presets ADD COLUMN payment_note TEXT;
+ALTER TABLE layout_presets ADD COLUMN show_fold_marks INTEGER NOT NULL DEFAULT 1 CHECK (show_fold_marks IN (0, 1));
+ALTER TABLE layout_presets ADD COLUMN font_regular_path TEXT;
+ALTER TABLE layout_presets ADD COLUMN font_bold_path TEXT;
+"#;
+
 /// Declarative `PRAGMA user_version` migrations for `erechnung.db`.
 pub fn migrations() -> Migrations<'static> {
-    Migrations::new(vec![M::up(MIGRATION_0001_INITIAL)])
+    Migrations::new(vec![
+        M::up(MIGRATION_0001_INITIAL),
+        M::up(MIGRATION_0002_LAYOUT_DIN5008),
+    ])
 }

@@ -517,3 +517,37 @@ fn legacy_config_and_state_json_import() {
     assert_eq!(tpl.lines[0].net_unit_price, dec("109"));
     assert_eq!(tpl.lines[0].unit_code, "HUR");
 }
+
+#[test]
+fn layout_preset_din5008_settings_roundtrip() {
+    let mut db = Database::open_in_memory().unwrap();
+    let preset = LayoutPreset {
+        letter_form: LetterForm::A,
+        logo_max_height_mm: dec("12.5"),
+        payment_note: Some("Bitte Rechnungsnummer angeben.".to_string()),
+        show_fold_marks: false,
+        font_regular_path: Some("/fonts/Corp-Regular.ttf".to_string()),
+        font_bold_path: Some("/fonts/Corp-Bold.ttf".to_string()),
+        ..LayoutPreset::default()
+    };
+    let id = db.create_layout_preset(&preset).unwrap();
+    assert_eq!(db.get_layout_preset(id).unwrap(), LayoutPreset { id, ..preset });
+}
+
+#[test]
+fn layout_preset_json_from_older_snapshot_still_loads() {
+    let mut json = serde_json::to_value(LayoutPreset::default()).unwrap();
+    let fields = json.as_object_mut().unwrap();
+    for added_later in [
+        "letter_form",
+        "logo_max_height_mm",
+        "payment_note",
+        "show_fold_marks",
+        "font_regular_path",
+        "font_bold_path",
+    ] {
+        fields.remove(added_later).unwrap();
+    }
+    let preset: LayoutPreset = serde_json::from_value(json).unwrap();
+    assert_eq!(preset, LayoutPreset::default());
+}

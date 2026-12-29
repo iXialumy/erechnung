@@ -525,3 +525,19 @@ fn cii_xml_reverse_charge_and_missing_buyer_vat_rejected() {
     let err = serialize_cii_xml(&inv, &seller, &bank, &client).unwrap_err();
     assert!(matches!(err, CoreError::ValidationFailed(_)));
 }
+
+#[test]
+fn seller_without_vat_id_is_identified_by_tax_number() {
+    let invoice = sample_invoice(OutputMode::ZugferdEn16931);
+    let (bank, client) = (sample_bank(), sample_client(false));
+    let mut seller = sample_seller(false);
+    let xml = serialize_cii_xml_string(&invoice, &seller, &bank, &client).unwrap();
+    assert!(!xml.contains("<ram:ID>12/345/67890</ram:ID>"));
+
+    seller.vat_id = None;
+    let xml = serialize_cii_xml_string(&invoice, &seller, &bank, &client).unwrap();
+    assert_xml_well_formed_and_ordered(
+        &xml,
+        &["<ram:SellerTradeParty>", "<ram:ID>12/345/67890</ram:ID>", "<ram:Name>"],
+    );
+}

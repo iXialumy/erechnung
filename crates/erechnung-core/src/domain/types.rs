@@ -118,8 +118,40 @@ pub struct Client {
     pub archived_at: Option<String>,
 }
 
+/// DIN 5008 letterhead form, fixing the address window position on the first page.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum LetterForm {
+    /// Address window starts 27 mm below the top edge.
+    A,
+    /// Address window starts 45 mm below the top edge.
+    #[default]
+    B,
+}
+
+impl LetterForm {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::A => "A",
+            Self::B => "B",
+        }
+    }
+
+    pub fn parse(raw: &str) -> CoreResult<Self> {
+        match raw {
+            "A" => Ok(Self::A),
+            "B" => Ok(Self::B),
+            other => Err(CoreError::InvalidCode {
+                kind: "LetterForm",
+                value: other.to_string(),
+            }),
+        }
+    }
+}
+
 /// Named DIN 5008 visual presentation parameters (**LayoutPreset**).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+// Snapshots stored before a field existed must keep deserializing.
+#[serde(default)]
 pub struct LayoutPreset {
     pub id: i64,
     pub name: String,
@@ -139,6 +171,14 @@ pub struct LayoutPreset {
     pub col_quantity_pct: u8,
     pub col_unit_price_pct: u8,
     pub col_total_pct: u8,
+    pub letter_form: LetterForm,
+    pub logo_max_height_mm: Decimal,
+    /// Custom text printed next to the payment details.
+    pub payment_note: Option<String>,
+    pub show_fold_marks: bool,
+    /// User-supplied TTF/OTF providing `font_family`; `None` uses the bundled font.
+    pub font_regular_path: Option<String>,
+    pub font_bold_path: Option<String>,
 }
 
 impl Default for LayoutPreset {
@@ -162,6 +202,12 @@ impl Default for LayoutPreset {
             col_quantity_pct: 14,
             col_unit_price_pct: 16,
             col_total_pct: 18,
+            letter_form: LetterForm::default(),
+            logo_max_height_mm: Decimal::from(20),
+            payment_note: None,
+            show_fold_marks: true,
+            font_regular_path: None,
+            font_bold_path: None,
         }
     }
 }

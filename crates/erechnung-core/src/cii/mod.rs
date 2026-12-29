@@ -375,8 +375,16 @@ pub fn serialize_cii_xml(
         w.text_elem("ram:BuyerReference", buyer_ref)?;
     }
 
-    // SellerTradeParty: Name -> DefinedTradeContact? -> PostalTradeAddress -> URIUniversalCommunication? -> SpecifiedTaxRegistration*
+    // SellerTradeParty: ID? -> Name -> DefinedTradeContact? -> PostalTradeAddress -> URIUniversalCommunication? -> SpecifiedTaxRegistration*
     w.start("ram:SellerTradeParty")?;
+    // BR-CO-26 requires BT-29, BT-30 or BT-31. Sellers without a VAT ID, typically §19 UStG
+    // Kleinunternehmer, are identified by their Steuernummer.
+    if seller.vat_id.as_deref().is_none_or(|v| v.trim().is_empty())
+        && let Some(tax_number) = seller.tax_number.as_deref().map(str::trim)
+        && !tax_number.is_empty()
+    {
+        w.text_elem("ram:ID", tax_number)?;
+    }
     w.text_elem("ram:Name", seller.name.trim())?;
 
     if let Some(contact) = &seller.contact
