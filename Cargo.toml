@@ -10,7 +10,6 @@ license = "MIT OR Apache-2.0"
 repository = "https://github.com/iXialumy/erechnung"
 
 [workspace.dependencies]
-directories = "6.0"
 erechnung-core = { path = "crates/erechnung-core", version = "0.1.0" }
 hayro = "0.10.0"
 jiff = { version = "0.2.37", features = ["serde"] }

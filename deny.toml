@@ -13,7 +13,10 @@ version = 2
 db-path = "~/.cargo/advisory-db"
 db-urls = ["https://github.com/rustsec/advisory-db"]
 yanked = "deny"
-ignore = []
+ignore = [
+    { id = "RUSTSEC-2026-0194", reason = "quick-xml 0.38.4 is only reachable through typst's citation library (typst-library -> hayagriva -> citationberg), which erechnung-render never uses. Remove once citationberg requires a fixed quick-xml." },
+    { id = "RUSTSEC-2026-0195", reason = "Same unused typst citation dependency as RUSTSEC-2026-0194." },
+]
 
 [licenses]
 version = 2
@@ -21,6 +24,7 @@ confidence-threshold = 0.8
 allow = [
     "MIT",
     "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
     "BSD-2-Clause",
     "BSD-3-Clause",
     "ISC",
