@@ -4,7 +4,7 @@
 use erechnung_core::domain::validation::ValidationSeverity;
 use erechnung_core::domain::{AllowanceChargeKind, LetterForm};
 use iced::widget::{
-    Canvas, Space, button, checkbox, column, container, pick_list, row, scrollable, slider, text,
+    Space, button, checkbox, column, container, pick_list, row, scrollable, slider, text,
     text_input,
 };
 use iced::{Alignment, Element, Length};
@@ -16,7 +16,7 @@ use crate::layout_bounds::{
     MARGIN_BOTTOM_MIN_MM, MARGIN_LEFT_MAX_MM, MARGIN_LEFT_MIN_MM, MARGIN_RIGHT_MAX_MM,
     MARGIN_RIGHT_MIN_MM, MARGIN_TOP_MAX_MM, MARGIN_TOP_MIN_MM, max_logo_height_mm,
 };
-use crate::preview::PreviewCanvas;
+use crate::preview::preview_viewport;
 use crate::state::{
     ALL_LETTER_FORMS, ALL_OUTPUT_MODES, ALL_TAX_CATEGORIES, App, DocAllowanceField, InspectorTab,
     LineField, Message,
@@ -145,17 +145,15 @@ fn view_preview_pane(app: &App) -> Element<'_, Message> {
     .padding([7, 12])
     .style(topbar_style);
 
-    let canvas_widget = Canvas::new(PreviewCanvas {
-        page: current_page,
-        zoom: app.preview_zoom,
-        pan: app.preview_pan,
-        din_overlay: app.din_overlay,
-        letter_form: app.layout_draft.letter_form,
-        on_zoom: Message::PreviewZoomChanged,
-        on_pan: Message::PreviewPanChanged,
-    })
-    .width(Length::Fill)
-    .height(Length::Fill);
+    let canvas_widget = preview_viewport(
+        current_page,
+        app.preview_zoom,
+        app.preview_pan,
+        app.din_overlay,
+        app.layout_draft.letter_form,
+        Message::PreviewZoomChanged,
+        Message::PreviewPanChanged,
+    );
 
     let mut pane = column![toolbar, canvas_widget]
         .width(Length::Fill)

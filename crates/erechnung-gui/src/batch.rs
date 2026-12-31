@@ -8,6 +8,7 @@ use erechnung_core::domain::{
     BatchJob, BatchRunStatus, BatchScheduleKind, CURRENCY_EUR, INVOICE_TYPE_CODE_STANDARD, Invoice,
     InvoiceStatus, InvoiceTemplate, LineItem,
 };
+use erechnung_core::error::CoreError;
 use erechnung_core::storage::Database;
 use erechnung_render::validate_layout;
 use jiff::civil::Date;
@@ -22,6 +23,7 @@ pub struct BatchActionReport {
     pub period_key: String,
     pub dry_run: bool,
     pub ok: bool,
+    pub skipped: bool,
     pub summary: String,
 }
 
@@ -184,6 +186,7 @@ pub fn dry_run_batch_job(db: &Database, job: &BatchJob, period_key: &str) -> Bat
             period_key: period_key.to_string(),
             dry_run: true,
             ok: true,
+            skipped: false,
             summary,
         },
         Err(err) => BatchActionReport {
@@ -191,6 +194,7 @@ pub fn dry_run_batch_job(db: &Database, job: &BatchJob, period_key: &str) -> Bat
             period_key: period_key.to_string(),
             dry_run: true,
             ok: false,
+            skipped: false,
             summary: err,
         },
     }
@@ -206,12 +210,25 @@ pub fn run_batch_job_now(
 ) -> BatchActionReport {
     let run_id = match db.start_batch_run(job.id, period_key, force) {
         Ok(id) => id,
+        Err(CoreError::BatchPeriodAlreadyRun { period_key, .. }) => {
+            return BatchActionReport {
+                job_name: job.name.clone(),
+                period_key: period_key.clone(),
+                dry_run: false,
+                ok: false,
+                skipped: true,
+                summary: format!(
+                    "Skipped: already ran for period '{period_key}' (enable Force to re-run)"
+                ),
+            };
+        }
         Err(e) => {
             return BatchActionReport {
                 job_name: job.name.clone(),
                 period_key: period_key.to_string(),
                 dry_run: false,
                 ok: false,
+                skipped: false,
                 summary: e.to_string(),
             };
         }
@@ -250,6 +267,7 @@ pub fn run_batch_job_now(
                 period_key: period_key.to_string(),
                 dry_run: false,
                 ok: true,
+                skipped: false,
                 summary,
             }
         }
@@ -260,6 +278,7 @@ pub fn run_batch_job_now(
                 period_key: period_key.to_string(),
                 dry_run: false,
                 ok: false,
+                skipped: false,
                 summary: err,
             }
         }

@@ -5,9 +5,9 @@
 use std::path::PathBuf;
 
 use erechnung_core::domain::{Invoice, InvoiceSnapshot, OutputMode};
-use erechnung_render::{
-    InvoiceDocument, PreviewOptions, RgbaPage, render_pdf_bytes, render_preview,
-};
+use erechnung_render::{InvoiceDocument, PreviewOptions, render_pdf_bytes, render_preview};
+
+use crate::preview::CachedPage;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LedgerPreviewSource {
@@ -38,7 +38,7 @@ impl LedgerPreviewSource {
 #[derive(Debug, Clone)]
 pub struct LedgerPreview {
     pub source: LedgerPreviewSource,
-    pub pages: Vec<RgbaPage>,
+    pub pages: Vec<CachedPage>,
 }
 
 /// Load a historical preview for a finalized invoice.
@@ -59,7 +59,7 @@ pub fn load_ledger_preview(
         .map_err(|e| format!("Snapshot render failed: {e}"))?;
         return Ok(LedgerPreview {
             source: LedgerPreviewSource::XmlSnapshotTypst,
-            pages,
+            pages: pages.into_iter().map(CachedPage::from_rgba_page).collect(),
         });
     }
 
@@ -76,7 +76,7 @@ pub fn load_ledger_preview(
         {
             return Ok(LedgerPreview {
                 source: LedgerPreviewSource::OriginalPdfHayro(path),
-                pages,
+                pages: pages.into_iter().map(CachedPage::from_rgba_page).collect(),
             });
         }
     }
@@ -94,6 +94,6 @@ pub fn load_ledger_preview(
         source: LedgerPreviewSource::SnapshotFallbackTypst {
             missing_path: invoice.output_path.clone(),
         },
-        pages,
+        pages: pages.into_iter().map(CachedPage::from_rgba_page).collect(),
     })
 }

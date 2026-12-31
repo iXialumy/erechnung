@@ -12,6 +12,7 @@ use erechnung_gui::state::{
     ActiveTab, App, BatchFormField, DocAllowanceField, InspectorTab, LineField, Message,
     TemplateField,
 };
+use erechnung_gui::style::PillTone;
 use erechnung_render::validate_layout;
 use iced::{Color, Vector};
 use rust_decimal::Decimal;
@@ -376,6 +377,12 @@ fn batch_dry_run_and_run_now_and_external_data_version_polling() {
     assert_eq!(app.templates.len(), 1);
     let tpl_id = app.templates[0].id;
 
+    // Loading a template from Parties switches directly to Compose & Preview
+    let _ = app.update(Message::SelectTab(ActiveTab::Parties));
+    assert_eq!(app.active_tab, ActiveTab::Parties);
+    let _ = app.update(Message::LoadFromTemplate(tpl_id));
+    assert_eq!(app.active_tab, ActiveTab::Compose);
+
     // Create BatchJob via Elm messages
     let _ = app.update(Message::UpdateBatchJobForm(BatchFormField::Name(
         "Retainer Monthly Job".to_string(),
@@ -404,9 +411,11 @@ fn batch_dry_run_and_run_now_and_external_data_version_polling() {
     assert_eq!(app.invoices.len(), 1);
     assert!(app.latest_batch_runs.contains_key(&job_id));
 
-    // Re-running same period without force is rejected (per-period idempotency)
+    // Re-running same period without force is skipped with a non-error Warn banner
     let _ = app.update(Message::RunBatchJobNow(job_id));
-    assert!(!app.last_batch_report.as_ref().unwrap().ok);
+    let skipped = app.last_batch_report.as_ref().unwrap();
+    assert!(!skipped.ok && skipped.skipped);
+    assert_eq!(app.status_banner.as_ref().unwrap().0, PillTone::Warn);
 
     // Simulate an external CLI write on a separate connection -> PRAGMA data_version increments
     let mut external_db = Database::open(&paths.database_path).unwrap();

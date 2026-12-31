@@ -185,10 +185,18 @@ pub fn view(app: &App) -> Element<'_, Message> {
     if let Some(report) = &app.last_batch_report {
         let tone = if report.ok {
             PillTone::Ok
+        } else if report.skipped {
+            PillTone::Warn
         } else {
             PillTone::Err
         };
-        let label = if report.dry_run { "DRY RUN" } else { "RUN NOW" };
+        let label = if report.dry_run {
+            "DRY RUN"
+        } else if report.skipped {
+            "SKIPPED"
+        } else {
+            "RUN NOW"
+        };
         content = content.push(
             container(
                 row![

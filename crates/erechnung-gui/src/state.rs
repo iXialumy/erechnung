@@ -18,9 +18,7 @@ use erechnung_core::storage::{
     AppPaths, BootstrapOverrides, Database, EnvOverrides, InvoiceFilter, import_legacy_json_files,
     resolve_paths,
 };
-use erechnung_render::{
-    InvoiceDocument, PreviewOptions, RgbaPage, render_preview, validate_layout,
-};
+use erechnung_render::{InvoiceDocument, PreviewOptions, render_preview, validate_layout};
 use iced::{Color, Subscription, Task, Vector};
 use jiff::civil::Date;
 use jiff::{Timestamp, ToSpan, Zoned};
@@ -37,7 +35,7 @@ use crate::layout_bounds::{
     set_column_pct,
 };
 use crate::ledger_preview::{LedgerPreview, load_ledger_preview};
-use crate::preview::{ZOOM_MAX, ZOOM_MIN, ZOOM_STEP};
+use crate::preview::{CachedPage, PREVIEW_PIXEL_PER_PT, ZOOM_MAX, ZOOM_MIN, ZOOM_STEP};
 use crate::style::PillTone;
 
 pub const ALL_OUTPUT_MODES: [OutputMode; 3] = [
@@ -800,7 +798,7 @@ pub struct App {
     pub show_color_picker: bool,
     pub validation: ValidationReport,
     pub layout_error: Option<String>,
-    pub preview_pages: Vec<RgbaPage>,
+    pub preview_pages: Vec<CachedPage>,
     pub preview_page_index: usize,
     pub preview_zoom: f32,
     pub preview_pan: Vector,
@@ -1228,12 +1226,12 @@ impl App {
         match render_preview(
             &doc,
             &PreviewOptions {
-                pixel_per_pt: 2.0,
-                din_overlay: self.din_overlay,
+                pixel_per_pt: PREVIEW_PIXEL_PER_PT,
+                din_overlay: false,
             },
         ) {
             Ok(pages) => {
-                self.preview_pages = pages;
+                self.preview_pages = pages.into_iter().map(CachedPage::from_rgba_page).collect();
                 if self.preview_page_index >= self.preview_pages.len() {
                     self.preview_page_index = 0;
                 }
@@ -1293,7 +1291,6 @@ impl App {
             }
             Message::ToggleDinOverlay(show) => {
                 self.din_overlay = show;
-                needs_preview_refresh = true;
             }
 
             // Compose: Invoice Data
@@ -1390,6 +1387,7 @@ impl App {
                             .collect();
                     }
                     self.recompute_draft_and_validation();
+                    self.active_tab = ActiveTab::Compose;
                     needs_preview_refresh = true;
                     self.status_banner =
                         Some((PillTone::Info, format!("Loaded template '{}'", tpl.name)));
@@ -2301,6 +2299,8 @@ impl App {
                     self.reload_from_db();
                     let tone = if report.ok {
                         PillTone::Ok
+                    } else if report.skipped {
+                        PillTone::Warn
                     } else {
                         PillTone::Err
                     };
@@ -2444,7 +2444,7 @@ impl App {
             return;
         };
         match self.db.get_invoice_snapshot(invoice_id) {
-            Ok(snapshot) => match load_ledger_preview(&inv, &snapshot, 2.0) {
+            Ok(snapshot) => match load_ledger_preview(&inv, &snapshot, PREVIEW_PIXEL_PER_PT) {
                 Ok(preview) => {
                     self.ledger_preview = Some(preview);
                     self.ledger_preview_error = None;

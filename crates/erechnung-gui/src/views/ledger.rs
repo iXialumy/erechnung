@@ -3,11 +3,11 @@
 //! "Open in OS viewer", and deterministic re-export.
 
 use erechnung_core::domain::{InvoiceStatus, LetterForm, OutputMode};
-use iced::widget::{Canvas, Space, button, column, container, row, scrollable, text, text_input};
+use iced::widget::{Space, button, column, container, row, scrollable, text, text_input};
 use iced::{Alignment, Element, Length};
 
 use crate::ledger_preview::LedgerPreviewSource;
-use crate::preview::PreviewCanvas;
+use crate::preview::preview_viewport;
 use crate::state::{ALL_OUTPUT_MODES, App, Message};
 use crate::style::{
     MUTED, PillTone, canvas_shell_style, input_style, subtle_button, surface_style, surface2_style,
@@ -302,19 +302,15 @@ fn view_ledger_preview_pane(app: &App) -> Element<'_, Message> {
                 .width(Length::Fill),
         );
     } else {
-        col = col.push(
-            Canvas::new(PreviewCanvas {
-                page: current_page,
-                zoom: app.ledger_zoom,
-                pan: app.ledger_pan,
-                din_overlay: false,
-                letter_form: LetterForm::B,
-                on_zoom: Message::LedgerPreviewZoomChanged,
-                on_pan: Message::LedgerPreviewPanChanged,
-            })
-            .width(Length::Fill)
-            .height(Length::Fill),
-        );
+        col = col.push(preview_viewport(
+            current_page,
+            app.ledger_zoom,
+            app.ledger_pan,
+            false,
+            LetterForm::B,
+            Message::LedgerPreviewZoomChanged,
+            Message::LedgerPreviewPanChanged,
+        ));
     }
 
     col.into()

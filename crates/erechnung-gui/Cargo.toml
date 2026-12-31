@@ -13,7 +13,7 @@ workspace = true
 [dependencies]
 erechnung-core.workspace = true
 erechnung-render = { path = "../erechnung-render", version = "0.1.0" }
-iced = { version = "0.14.0", features = ["wgpu", "tiny-skia", "canvas", "image-without-codecs", "tokio"] }
+iced = { version = "0.14.0", features = ["wgpu", "tiny-skia", "canvas", "image-without-codecs", "tokio", "advanced"] }
 iced_aw = { version = "0.14.1", default-features = false, features = ["color_picker"] }
 jiff.workspace = true
 open = "5.4"
